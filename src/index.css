@@ -1,0 +1,73 @@
+@import "tailwindcss";
+@import "@solana/wallet-adapter-react-ui/styles.css";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --font-display: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    --font-sans: 'DM Sans', system-ui, -apple-system, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  }
+
+  html {
+    font-family: var(--font-sans);
+    background-color: #0b0f17;
+    color: #f1f5f9;
+  }
+
+  h1, h2, h3, h4 {
+    font-family: var(--font-display);
+  }
+
+  code, pre, .font-mono {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Override Solana Wallet Adapter button & modal to match dark institutional console */
+.wallet-adapter-button {
+  font-family: var(--font-sans) !important;
+  font-size: 0.875rem !important;
+  font-weight: 500 !important;
+  height: 2.375rem !important;
+  padding: 0 1rem !important;
+  border-radius: 0.5rem !important;
+  background-color: #2563eb !important;
+  color: #ffffff !important;
+  border: 1px solid rgba(59, 130, 246, 0.45) !important;
+  white-space: nowrap !important;
+  transition: background-color 150ms cubic-bezier(0.16, 1, 0.3, 1) !important;
+}
+
+.wallet-adapter-button:not([disabled]):hover {
+  background-color: #1d4ed8 !important;
+}
+
+.wallet-adapter-modal-wrapper {
+  background-color: #111723 !important;
+  border: 1px solid #1e293b !important;
+  border-radius: 0.75rem !important;
+  font-family: var(--font-sans) !important;
+}
+
+.wallet-adapter-modal-title {
+  font-family: var(--font-display) !important;
+  color: #f8fafc !important;
+}
+
+.wallet-adapter-modal-list .wallet-adapter-button {
+  background-color: #161e2e !important;
+  border: 1px solid #1e293b !important;
+  color: #f1f5f9 !important;
+  height: 3rem !important;
+}
+
+.wallet-adapter-modal-list .wallet-adapter-button:hover {
+  background-color: #1e293b !important;
+}

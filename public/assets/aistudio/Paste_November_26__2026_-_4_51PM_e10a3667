@@ -1,0 +1,810 @@
+Build a production-quality, full-stack Solana web application called “MFNX Traffic Relief.”
+
+The application helps users respond to Solana network congestion, optimize transaction delivery, and receive REAL MFNX SPL token rewards from a separately funded reward wallet after verified eligible activity.
+
+This must be a genuine full-stack application:
+- React frontend
+- Next.js App Router backend
+- MongoDB Atlas persistent database
+- Solana wallet and RPC integration
+- OpenAI-powered resolver-strategy engine
+- Real SPL MFNX reward transfers
+- Non-custodial SPARK-to-MFNX conversion module
+
+Do not build a frontend-only demo.
+Do not use localStorage, sessionStorage, in-memory variables, or mock data as the source of truth.
+Do not create simulated eligibility points.
+Do not create fake MFNX balances or fake reward transactions.
+Do not claim a reward was sent unless a real Solana transaction transferred MFNX and was confirmed.
+
+====================================================================
+1. PRODUCT RULES
+====================================================================
+
+1. MFNX rewards must be real SPL token transfers on Solana.
+
+2. A user may receive MFNX only after:
+   - Connecting a Solana wallet.
+   - Submitting an eligible expedited transaction.
+   - The backend independently verifies the transaction through Solana RPC.
+   - The transaction is confirmed.
+   - The reward wallet has sufficient MFNX and SOL.
+   - The user has not exceeded the daily or lifetime MFNX reward cap.
+   - Maintenance mode is disabled.
+
+3. The reward wallet must sign the MFNX transfer server-side.
+   The reward wallet private key must never be exposed to the browser, React code, MongoDB, API responses, logs, error messages, or client bundles.
+
+4. The app must never ask for, display, export, transmit, store, log, generate, or request:
+   - A user seed phrase.
+   - A Secret Recovery Phrase.
+   - A private key.
+   - A wallet password.
+   - A mnemonic.
+
+5. The app must never create a wallet on behalf of a user and retain its seed phrase.
+   The app must never offer to “export a seed phrase with funds.”
+   The app must never ask the user to paste a recovery phrase into the web app.
+
+6. If a user needs to import an existing wallet, direct them to the official Phantom app or extension.
+   Show a button labeled “Open Phantom.”
+   The user must import or restore their wallet inside Phantom itself.
+   Then the user connects Phantom to this app.
+   The app may only receive the public wallet address after connection.
+
+7. The app must be non-custodial for user funds.
+   The user signs every bridge and swap transaction in their own wallet.
+   The app must never take custody of user SPARK, bridged assets, SOL, or MFNX.
+
+8. Do not mint MFNX.
+   Do not manipulate MFNX price.
+   Do not coordinate trading.
+   Do not promise price appreciation.
+   Do not offer guaranteed returns.
+   Do not implement buybacks or token-burning mechanisms in this version.
+
+9. If required configuration is missing, show a precise setup screen.
+   Do not fabricate balances, transactions, rewards, bridge routes, or token metadata.
+
+====================================================================
+2. PROVIDED METADATA
+====================================================================
+
+Use this read-only test wallet reference:
+
+TEST_WALLET_ADDRESS=EKCrcVni6gTjqJxPiYe9Y6UN6zHeGS8AtdZVt5hyZQtn
+
+Do not assume this wallet holds MFNX.
+Do not send funds from it.
+Do not use it as a private key or seed phrase.
+
+The MFNX mint, reward wallet credentials, SPARK token address, bridge provider, and swap provider are not known at prompt time.
+
+Implement a secure operator onboarding flow that collects and validates them before enabling real MFNX rewards or SPARK conversion.
+
+====================================================================
+3. TECH STACK
+====================================================================
+
+Use:
+
+- Next.js 14+ with App Router.
+- TypeScript throughout.
+- React 18+.
+- Tailwind CSS.
+- MongoDB Atlas using the official MongoDB Node.js driver.
+- @solana/web3.js.
+- @solana/spl-token.
+- @solana/wallet-adapter-react.
+- @solana/wallet-adapter-react-ui.
+- @solana/wallet-adapter-wallets.
+- OpenAI Node SDK.
+- Zod for validation.
+- Vercel-style serverless API routes under /app/api.
+
+Use server-side API routes for:
+- MongoDB access.
+- OpenAI calls.
+- Solana RPC verification.
+- Reward-wallet signing.
+- Bridge and swap route validation.
+
+Never expose secrets to the client.
+
+====================================================================
+4. ENVIRONMENT VARIABLES
+====================================================================
+
+Use these exact names:
+
+MONGODB_URI
+OPENAI_API_KEY
+OPENAI_MODEL
+SOLANA_RPC_URL
+NEXT_PUBLIC_SOLANA_RPC_URL
+NEXT_PUBLIC_APP_URL
+ADMIN_API_KEY
+TEST_WALLET_ADDRESS
+
+MFNX_MINT
+REWARD_WALLET_PUBLIC_KEY
+REWARD_WALLET_SECRET_KEY
+DAILY_MFNX_REWARD_CAP
+PER_USER_LIFETIME_MFNX_CAP
+MFNX_REWARD_PER_ELIGIBLE_TRANSACTION
+MINIMUM_REWARD_POOL_MFNX_BALANCE
+
+SPARK_TOKEN_ADDRESS
+SPARK_TOKEN_CHAIN
+SPARK_BRIDGE_PROVIDER
+SPARK_BRIDGE_CONTRACT_ADDRESS
+SPARK_BRIDGE_API_URL
+SPARK_BRIDGE_API_KEY
+MFNX_SWAP_DEX_PROVIDER
+MFNX_SWAP_API_URL
+MFNX_SWAP_API_KEY
+
+MONGODB_URI is already supplied as a server-side secret.
+
+If MONGODB_URI is present:
+- Connect on first run.
+- Create collections and indexes.
+- Insert app_meta with schema_version 1.
+- Insert baseline protocol_config.
+- Preserve all existing data on later runs.
+
+If MONGODB_URI is missing, show:
+“MongoDB Atlas is not configured. Add MONGODB_URI as a server-side secret.”
+
+If SOLANA_RPC_URL is missing, default to:
+https://api.devnet.solana.com
+
+If MFNX_MINT is missing, disable real MFNX rewards and show:
+“MFNX rewards are unavailable because the MFNX mint has not been configured.”
+
+If REWARD_WALLET_SECRET_KEY is missing, disable real MFNX rewards and show:
+“MFNX rewards are unavailable because the reward wallet has not been configured.”
+
+If SPARK configuration is missing, disable SPARK conversion and show:
+“SPARK-to-MFNX conversion is unavailable because no verified bridge or liquidity route has been configured.”
+
+Never expose:
+- MONGODB_URI
+- OPENAI_API_KEY
+- ADMIN_API_KEY
+- REWARD_WALLET_SECRET_KEY
+- SPARK_BRIDGE_API_KEY
+- MFNX_SWAP_API_KEY
+
+====================================================================
+5. FIRST-RUN AND PERSISTENT STATE
+====================================================================
+
+Create /lib/mongodb.ts as a MongoDB connection singleton.
+
+On the first successful database connection:
+1. Connect using MONGODB_URI.
+2. Create required collections.
+3. Create required indexes.
+4. Insert app_meta with schema_version 1 if absent.
+5. Insert protocol_config if absent.
+6. Seed only baseline configuration.
+7. Do not delete, reset, overwrite, or reseed existing data.
+
+On every subsequent run:
+1. Reuse the existing MongoDB database.
+2. Read app_meta.schema_version.
+3. Run non-destructive migrations if needed.
+4. Preserve all users, transactions, rewards, resolver decisions, resolver feedback, bridge records, and audit events.
+5. Continue normal operation.
+
+MongoDB is the source of truth for application state.
+Solana is the source of truth for actual MFNX ownership and transaction settlement.
+
+====================================================================
+6. MONGODB COLLECTIONS
+====================================================================
+
+### users
+- _id
+- wallet_address: string, unique index
+- created_at
+- last_seen_at
+- total_transactions
+- successful_expedited_transactions
+- failed_transactions
+- total_mfnx_rewarded
+- daily_reward_date
+- daily_mfnx_rewarded
+- status: active | restricted
+- spark_conversion_enabled: boolean
+
+### transactions
+- _id
+- signature: string, unique index
+- wallet_address
+- urgency_tier: standard | fast | urgent
+- resolver_decision_id
+- resolver_strategy_id
+- resolver_confidence
+- compute_unit_limit
+- priority_fee_micro_lamports
+- status: pending | confirmed | failed | expired
+- slot
+- block_time
+- fee_paid_lamports
+- error_message
+- reward_status: none | processing | rewarded | failed | blocked
+- created_at
+- updated_at
+
+### rewards
+- _id
+- wallet_address
+- eligible_transaction_signature: string, unique index
+- reward_signature: string, unique sparse index
+- mfnx_amount
+- status: pending | transferred | failed | blocked
+- reward_pool_balance_before
+- reward_pool_balance_after
+- error_message
+- created_at
+- transferred_at
+
+### resolver_decisions
+- _id
+- wallet_address
+- network_snapshot
+- selected_strategy_id
+- selected_strategy_name
+- confidence
+- reasoning_summary
+- fallback_used
+- parameters
+- created_at
+
+### resolver_feedback
+- _id
+- resolver_decision_id
+- transaction_signature
+- outcome: success | failure | timeout
+- actual_confirmation_time_ms
+- priority_fee_micro_lamports
+- compute_units_consumed
+- user_rating: 1 to 5, optional
+- notes
+- created_at
+
+### bridge_conversions
+- _id
+- user_solana_wallet
+- user_bittensor_wallet
+- spark_amount
+- bridge_transaction_id
+- bridge_status: awaiting_approval | bridging | arrived | failed | expired | refunded
+- bridged_asset_mint
+- bridged_asset_amount
+- swap_signature
+- swap_status: not_started | pending | confirmed | failed
+- mfnx_amount_received
+- mfnx_mint
+- route
+- fees
+- created_at
+- updated_at
+
+### protocol_config
+Singleton document:
+- schema_version
+- mfnx_mint
+- reward_wallet_public_key
+- daily_mfnx_reward_cap
+- per_user_lifetime_mfnx_cap
+- mfnx_reward_per_eligible_transaction
+- minimum_reward_pool_mfnx_balance
+- maintenance_mode
+- spark_conversion_enabled
+- updated_at
+
+### audit_events
+- _id
+- event_type
+- wallet_address
+- payload
+- created_at
+
+====================================================================
+7. SECURE OPERATOR ONBOARDING
+====================================================================
+
+Create an /admin/setup page protected by ADMIN_API_KEY.
+
+On first run, the operator may provide:
+- MFNX_MINT
+- REWARD_WALLET_PUBLIC_KEY
+- REWARD_WALLET_SECRET_KEY
+- DAILY_MFNX_REWARD_CAP
+- PER_USER_LIFETIME_MFNX_CAP
+- MFNX_REWARD_PER_ELIGIBLE_TRANSACTION
+- MINIMUM_REWARD_POOL_MFNX_BALANCE
+- SPARK_TOKEN_ADDRESS
+- SPARK_TOKEN_CHAIN
+- SPARK_BRIDGE_PROVIDER
+- SPARK_BRIDGE_CONTRACT_ADDRESS
+- SPARK_BRIDGE_API_URL
+- SPARK_BRIDGE_API_KEY
+- MFNX_SWAP_DEX_PROVIDER
+- MFNX_SWAP_API_URL
+- MFNX_SWAP_API_KEY
+
+Validate:
+- MFNX_MINT is a valid Solana public key.
+- REWARD_WALLET_PUBLIC_KEY is a valid Solana public key.
+- REWARD_WALLET_SECRET_KEY corresponds to REWARD_WALLET_PUBLIC_KEY.
+- The reward wallet has an MFNX associated token account.
+- The reward wallet has enough MFNX for at least one configured reward.
+- The reward wallet has enough SOL for transaction fees.
+- SPARK_TOKEN_ADDRESS is valid for its declared chain.
+- The bridge provider and swap provider are configured before enabling conversion.
+
+Never store REWARD_WALLET_SECRET_KEY in MongoDB.
+Never return it from an API endpoint.
+Never include it in a client bundle, log, error message, or database document.
+
+====================================================================
+8. SOLANA TRANSACTION FLOW
+====================================================================
+
+Create /lib/solana.ts with:
+
+- getNetworkSnapshot(connection)
+- estimatePriorityFee(connection, urgency)
+- buildExpeditedTransaction(connection, payer, urgency, resolverParameters)
+- sendAndConfirmTransaction(connection, signedTransaction)
+- getMfnxBalance(connection, walletAddress, mfnxMint)
+- getRewardWalletBalances(connection)
+- createOrGetAssociatedTokenAccount(connection, payer, mint, owner)
+- buildMfnxRewardTransfer(connection, rewardWallet, userWallet, amount)
+- sendMfnxReward(connection, rewardWalletKeypair, userWallet, amount)
+
+For the MVP expedited transaction:
+1. User connects Phantom, Solflare, or Backpack.
+2. User selects Standard, Fast, or Urgent.
+3. App calls POST /api/resolver/decide.
+4. App receives a validated resolver strategy and parameters.
+5. App builds a transaction using:
+   - ComputeBudgetProgram.setComputeUnitLimit
+   - ComputeBudgetProgram.setComputeUnitPrice
+   - A harmless SystemProgram.transfer of 0 SOL from the connected wallet to itself
+6. User signs the transaction with their connected wallet.
+7. App sends it with connection.sendRawTransaction.
+8. App confirms it using getLatestBlockhash and confirmTransaction.
+9. App sends the signature to POST /api/transactions.
+10. Backend independently verifies the transaction through Solana RPC.
+11. If confirmed and eligible, backend issues a real MFNX reward.
+
+The transaction must never be automatically signed by the app.
+The user must approve every transaction in their own wallet.
+
+====================================================================
+9. REAL MFNX REWARD FLOW
+====================================================================
+
+When a transaction is confirmed:
+
+1. Create a pending reward record.
+2. Check the reward wallet’s real MFNX associated token account balance.
+3. Check the reward wallet’s SOL balance.
+4. Check daily and lifetime reward caps.
+5. Check maintenance mode.
+6. Check that the user’s MFNX associated token account exists or create it if needed.
+7. Build a real SPL Token Program TransferChecked instruction.
+8. Source token account: reward wallet’s MFNX associated token account.
+9. Destination token account: user’s MFNX associated token account.
+10. Sign the transaction with the reward wallet server-side.
+11. Send and confirm the reward transaction.
+12. Save:
+   - reward_signature
+   - mfnx_amount
+   - reward_pool_balance_before
+   - reward_pool_balance_after
+   - status
+   - timestamps
+13. Update the user’s total_mfnx_rewarded and daily_mfnx_rewarded.
+14. Emit an audit event.
+
+Use @solana/spl-token functions including:
+- getAssociatedTokenAddress
+- getAccount
+- createAssociatedTokenAccountInstruction
+- createTransferCheckedInstruction
+
+The source token account owner or approved delegate must authorize the transfer.
+Do not use mint authority to create new MFNX.
+Do not transfer MFNX unless the reward wallet actually holds it.
+
+If the transfer fails:
+- Mark the reward as failed.
+- Save the error.
+- Do not tell the user they received MFNX.
+- Do not create a fake success state.
+
+====================================================================
+10. SPARK-TO-MFNX BRIDGE MODULE
+====================================================================
+
+Build a non-custodial SPARK-to-MFNX conversion module.
+
+The user must always remain in control of their wallets and funds.
+
+Flow:
+
+1. User connects a supported Bittensor/Vanta wallet.
+2. App reads the user’s SPARK balance from the correct SPARK token contract or subnet token account.
+3. User connects their Solana destination wallet through Phantom, Solflare, or Backpack.
+4. App displays:
+   - SPARK amount
+   - Destination Solana wallet
+   - Bridge provider
+   - Estimated arrival time
+   - Bridge fee
+   - Estimated MFNX output
+   - Swap route
+   - Slippage tolerance
+   - Network fees
+   - Total cost
+5. User reviews and approves the bridge transaction in their own Bittensor wallet.
+6. App tracks the bridge status through the bridge provider’s official API, webhook, or public transaction status.
+7. When the bridged asset arrives on Solana, app identifies the bridged asset mint and balance.
+8. App builds a swap transaction from the bridged asset to MFNX.
+9. User reviews the exact swap quote and signs it in their connected Solana wallet.
+10. App sends and confirms the swap.
+11. MFNX is sent directly to the user’s connected Solana wallet.
+12. App saves the full public bridge and swap record in MongoDB.
+
+Do not automatically bridge or swap without explicit user approval.
+Do not use a bridge or swap provider that cannot be verified.
+Do not display a conversion route if the required bridge or liquidity route is not configured.
+
+If no verified bridge or liquidity route exists, disable the module and display:
+“SPARK-to-MFNX conversion is unavailable because no verified bridge or liquidity route has been configured.”
+
+The app must never ask the user to paste a seed phrase.
+The app must never hold user funds.
+The app must never automatically move user funds without wallet-signed approval.
+
+====================================================================
+11. OPENAI RESOLVER ENGINE
+====================================================================
+
+Use OpenAI only as a constrained decision-support layer.
+
+OpenAI must never:
+- Sign transactions.
+- Hold private keys.
+- Transfer MFNX.
+- Mint tokens.
+- Move user funds.
+- Change reward caps.
+- Bypass RPC verification.
+- Execute blockchain actions directly.
+- Select an unregistered strategy.
+
+Create a Strategy Pattern architecture.
+
+Create /lib/resolvers/types.ts:
+
+export interface NetworkSnapshot {
+  rpcLatencyMs: number;
+  recentTransactionsPerSecond: number;
+  recentPriorityFeeMicroLamports: number[];
+  blockhashAgeSeconds: number;
+  confirmedTransactionRate: number;
+  failedTransactionRate: number;
+  congestionLevel: "low" | "moderate" | "high" | "extreme";
+  userUrgency: "standard" | "fast" | "urgent";
+  walletAddress: string;
+}
+
+export interface ResolverDecision {
+  strategyId: string;
+  strategyName: string;
+  confidence: number;
+  reasoningSummary: string;
+  parameters: {
+    computeUnitLimit: number;
+    priorityFeeMicroLamports: number;
+    retryPolicy: "none" | "single" | "adaptive";
+    maxRetries: number;
+    backoffMs: number;
+    batchingRecommended: boolean;
+  };
+  risks: string[];
+  fallbackUsed: boolean;
+}
+
+export interface ResolverStrategy {
+  id: string;
+  name: string;
+  description: string;
+  isApplicable(snapshot: NetworkSnapshot): boolean;
+  buildParameters(snapshot: NetworkSnapshot): ResolverDecision["parameters"];
+  validateParameters(parameters: ResolverDecision["parameters"]): boolean;
+}
+
+Create /lib/resolvers/registry.ts with a runtime-extensible registry.
+
+Implement these strategies:
+
+1. conservative-priority
+- For low or moderate congestion.
+- Uses lower priority fees and conservative compute limits.
+- Minimizes cost.
+
+2. adaptive-priority
+- For moderate or high congestion.
+- Uses percentile-based priority fees and adaptive retry policy.
+- Balances cost and landing probability.
+
+3. urgent-landing
+- For high or extreme congestion and urgent user intent.
+- Uses higher priority fees and a higher compute-unit limit.
+- Includes bounded retries with exponential backoff.
+- Enforces maximum spend limits.
+
+4. batching-optimizer
+- For repeated similar transactions or high request volume.
+- Recommends batching only where technically safe.
+- Must never combine unrelated user transactions without explicit consent.
+
+5. safe-mode
+- Mandatory fallback.
+- Uses conservative settings and does not retry aggressively.
+- Used when OpenAI is unavailable, output is invalid, confidence is low, RPC data is incomplete, or safety limits are exceeded.
+
+Create /lib/ai/resolverAgent.ts.
+
+Use OpenAI Structured Outputs with a strict JSON schema.
+
+The model receives:
+- Sanitized network snapshot.
+- User urgency.
+- Available strategy IDs and descriptions.
+- Safety constraints.
+- Anonymized aggregate resolver feedback.
+
+The model returns only:
+- strategyId
+- confidence
+- reasoningSummary
+- parameters
+- risks
+
+Use a strict JSON schema:
+- strategyId must be an enum of registered strategy IDs.
+- confidence must be between 0 and 1.
+- computeUnitLimit must be between 10,000 and 1,400,000.
+- priorityFeeMicroLamports must be between 0 and 5,000,000.
+- maxRetries must be between 0 and 3.
+- backoffMs must be between 250 and 5,000.
+
+Validate the response with Zod.
+
+If OpenAI is unavailable, returns invalid JSON, selects an unknown strategy, or confidence is below 0.55:
+- Use SafeModeStrategy.
+- Set fallback_used to true.
+- Save the fallback decision.
+
+Store resolver_feedback after every transaction outcome.
+
+Use feedback to improve future recommendations:
+- Success rate by strategy.
+- Average confirmation time.
+- Average priority fee.
+- Fallback rate.
+- User ratings.
+
+Do not claim autonomous learning unless the system actually updates strategy weights or model context from stored feedback.
+Implement transparent feedback-informed recommendations.
+
+====================================================================
+12. NEXT.JS API ROUTES
+====================================================================
+
+Create these routes:
+
+POST /api/session
+- Accepts a connected Solana wallet address.
+- Upserts the user.
+- Returns user profile, real MFNX balance, reward history, transaction history, and bridge history.
+
+GET /api/network
+- Returns RPC health, congestion level, recent performance samples, estimated transactions per second, and priority-fee bands.
+
+POST /api/resolver/decide
+- Accepts urgency tier.
+- Builds a network snapshot.
+- Calls OpenAI with structured output.
+- Validates the response.
+- Selects and validates a strategy.
+- Saves resolver_decisions.
+- Returns transaction parameters.
+
+POST /api/transactions
+- Accepts transaction signature, resolver decision ID, urgency tier, and wallet address.
+- Validates the signature.
+- Saves transaction as pending.
+- Independently confirms status through Solana RPC.
+- Updates status.
+- Issues a real MFNX reward if eligible.
+- Saves resolver_feedback and audit_events.
+
+GET /api/transactions
+- Returns the connected wallet’s transaction history from MongoDB.
+
+POST /api/rewards/claim
+- Optional user-triggered claim flow.
+- Validates eligibility and executes a real MFNX transfer.
+- Uses atomic MongoDB operations to prevent duplicate claims.
+
+GET /api/rewards
+- Returns real MFNX reward history, remaining daily cap, remaining lifetime cap, and reward-pool status.
+
+POST /api/bridge/quote
+- Accepts SPARK amount and destination Solana wallet.
+- Returns bridge route, fees, estimated MFNX output, slippage, and expiry.
+- Does not execute anything.
+
+POST /api/bridge/start
+- Requires explicit user approval.
+- Creates a bridge_conversions record.
+- Returns the bridge transaction or provider-specific approval flow.
+
+GET /api/bridge/status
+- Tracks bridge status.
+- Updates bridge_conversions.
+
+POST /api/bridge/swap
+- Requires explicit user approval.
+- Builds a swap transaction from the bridged asset to MFNX.
+- User signs it in their connected Solana wallet.
+- App sends and confirms the swap.
+- Saves the swap signature and MFNX amount received.
+
+GET /api/config
+- Returns public, non-sensitive configuration and enabled features.
+
+GET /api/health
+- Reports:
+  - MongoDB connectivity
+  - Solana RPC connectivity
+  - OpenAI availability
+  - MFNX configuration status
+  - Reward wallet MFNX balance
+  - Reward wallet SOL balance
+  - SPARK bridge configuration status
+  - Schema version
+
+POST /api/admin/maintenance
+- Requires ADMIN_API_KEY.
+- Enables or disables maintenance mode.
+- Writes an audit event.
+
+====================================================================
+13. FRONTEND UI
+====================================================================
+
+Build a polished, responsive dark-mode dashboard.
+
+Include:
+
+- Wallet connection card.
+- Real MFNX balance card.
+- Network congestion panel.
+- AI resolver recommendation panel.
+- Urgency selector: Standard, Fast, Urgent.
+- Estimated compute units and priority fee.
+- Submit transaction button.
+- Transaction status timeline.
+- Transaction history table.
+- Real MFNX reward history.
+- Reward transaction signatures with Solscan links.
+- Reward-pool balance and remaining daily cap.
+- SPARK-to-MFNX bridge panel.
+- Bridge quote and approval flow.
+- Bridge status tracker.
+- Swap quote and approval flow.
+- MFNX received confirmation.
+- Resolver strategy performance dashboard.
+- Health/status panel.
+- Admin setup and maintenance panel.
+
+The resolver panel must show:
+- Selected strategy.
+- Confidence.
+- Reasoning summary.
+- Compute-unit limit.
+- Priority fee.
+- Retry policy.
+- Fallback status.
+- Clear disclaimer:
+  “AI recommendations are decision support only. They are not financial advice and do not guarantee transaction inclusion.”
+
+The bridge panel must show:
+- “You remain in control of your wallet.”
+- “MFNX Traffic Relief never asks for your Secret Recovery Phrase.”
+- “To import an existing wallet, open the official Phantom app and follow Phantom’s own import process.”
+- “Then connect Phantom here to bridge, swap, and receive MFNX.”
+
+The reward panel must show:
+- “MFNX rewards are real SPL token transfers from a limited reward pool.”
+- “Rewards depend on eligibility, pool availability, and network conditions.”
+- “Rewards are not guaranteed and do not guarantee MFNX price appreciation.”
+
+====================================================================
+14. SECURITY AND RELIABILITY
+====================================================================
+
+- Validate every request body with Zod.
+- Rate-limit API routes by wallet address and IP.
+- Use MongoDB unique indexes for wallet_address, transaction signature, eligible_transaction_signature, and reward_signature.
+- Use atomic MongoDB updates or MongoDB transactions for reward issuance.
+- Recheck all critical state on the server.
+- Never trust client-submitted balances, transaction outcomes, reward eligibility, bridge status, or AI decisions.
+- Verify every transaction and reward independently through Solana RPC.
+- Use allowlisted resolver strategy IDs.
+- Enforce maximum compute units, priority fees, retries, and reward caps.
+- Log security-relevant events to audit_events.
+- Add structured error handling.
+- Add graceful degradation when OpenAI, Solana RPC, MongoDB, bridge provider, or swap provider is unavailable.
+- Add CORS restrictions where appropriate.
+- Never log secrets, private keys, seed phrases, or full API keys.
+
+====================================================================
+15. CODE QUALITY
+====================================================================
+
+- Use complete, runnable TypeScript code.
+- No placeholder TODOs in core flows.
+- Create reusable types in /lib/types.ts.
+- Create MongoDB connection singleton in /lib/mongodb.ts.
+- Create database setup and migration logic in /lib/db/setup.ts.
+- Create Solana helpers in /lib/solana.ts.
+- Create OpenAI resolver agent in /lib/ai/resolverAgent.ts.
+- Create resolver strategies under /lib/resolvers/.
+- Create API response helpers in /lib/api.ts.
+- Create validation schemas in /lib/validation.ts.
+- Use proper loading, empty, error, and success states.
+- Make the UI responsive and accessible.
+- Add concise comments explaining non-obvious logic.
+- Ensure the project compiles and runs without errors.
+
+====================================================================
+16. FINAL DELIVERABLE
+====================================================================
+
+Return the complete project in one response:
+
+- Full file tree.
+- Every source file with complete contents.
+- package.json with exact dependencies and scripts.
+- .env.example.
+- MongoDB Atlas setup instructions.
+- Google AI Studio secret setup instructions.
+- Solana reward-wallet funding instructions.
+- API documentation.
+- Bridge integration instructions.
+- Clear explanation of what is enabled versus disabled before configuration.
+- Clear explanation of what is real versus unavailable.
+- Deployment checklist.
+
+The app must:
+- Persist all meaningful state in MongoDB Atlas.
+- Detect whether it is running for the first time or returning to an existing database.
+- Continue seamlessly across preview restarts.
+- Use OpenAI only as a constrained strategy-selection layer.
+- Use the Strategy Pattern for interchangeable congestion-resolution strategies.
+- Improve recommendations using stored resolver feedback.
+- Issue real MFNX SPL token rewards when properly configured.
+- Support a non-custodial SPARK-to-MFNX bridge-and-swap flow when a verified route is configured.
+- Never ask for, display, export, store, or transmit a seed phrase or private key.

@@ -1,0 +1,1167 @@
+UPGRADE the existing MFNX Traffic Relief application into a production-quality, full-stack Solana platform.
+
+Keep all existing functionality. Do not rebuild from scratch unless necessary. Do not create a frontend-only demo. Do not use fake, simulated, random, or placeholder metrics.
+
+The app must remain a real full-stack application with:
+- React frontend
+- Next.js App Router backend
+- Persistent database
+- Solana wallet and RPC integration
+- OpenAI-powered resolver-strategy engine
+- Real SPL MFNX reward transfers
+- Non-custodial SPARK-to-MFNX conversion module
+- Detailed observability and Business Intelligence readiness
+
+====================================================================
+1. CORE PRODUCT RULES
+====================================================================
+
+1. MFNX rewards must be real SPL token transfers on Solana.
+
+2. A user may receive MFNX only after:
+   - Connecting a Solana wallet.
+   - Submitting an eligible expedited transaction.
+   - The backend independently verifies the transaction through Solana RPC.
+   - The transaction is confirmed.
+   - The reward wallet has sufficient MFNX and SOL.
+   - The user has not exceeded daily or lifetime MFNX reward caps.
+   - Maintenance mode is disabled.
+
+3. The reward wallet must sign the MFNX transfer server-side.
+   The reward wallet private key must never be exposed to the browser, React code, database, API responses, logs, error messages, or client bundles.
+
+4. The app must never ask for, display, export, transmit, store, log, generate, or request:
+   - A user seed phrase.
+   - A Secret Recovery Phrase.
+   - A private key.
+   - A wallet password.
+   - A mnemonic.
+
+5. The app must never create a wallet on behalf of a user and retain its seed phrase.
+   The app must never offer to “export a seed phrase with funds.”
+   The app must never ask the user to paste a recovery phrase into the web app.
+
+6. If a user needs to import an existing wallet, direct them to the official Phantom app or extension.
+   Show a button labeled “Open Phantom.”
+   The user must import or restore their wallet inside Phantom itself.
+   Then the user connects Phantom to this app.
+   The app may only receive the public wallet address after connection.
+
+7. The app must be non-custodial for user funds.
+   The user signs every bridge and swap transaction in their own wallet.
+   The app must never take custody of user SPARK, bridged assets, SOL, or MFNX.
+
+8. Do not mint MFNX.
+   Do not manipulate MFNX price.
+   Do not coordinate trading.
+   Do not promise price appreciation.
+   Do not offer guaranteed returns.
+   Do not implement buybacks or token-burning mechanisms in this version.
+
+9. If required configuration is missing, show a precise setup screen.
+   Do not fabricate balances, transactions, rewards, bridge routes, or token metadata.
+
+====================================================================
+2. DATABASE ARCHITECTURE
+====================================================================
+
+Implement a provider-agnostic persistence architecture.
+
+The application must function with any single active database provider:
+- MongoDB Atlas
+- Supabase PostgreSQL
+- Firebase Firestore
+
+Only one provider is active at a time.
+
+The active provider is selected using:
+
+ACTIVE_DATABASE_PROVIDER=mongodb | supabase | firestore
+
+Default to:
+
+ACTIVE_DATABASE_PROVIDER=mongodb
+
+Create:
+
+/lib/persistence/types.ts
+/lib/persistence/persistenceService.ts
+/lib/persistence/providerFactory.ts
+/lib/persistence/adapters/mongodbAdapter.ts
+/lib/persistence/adapters/supabaseAdapter.ts
+/lib/persistence/adapters/firestoreAdapter.ts
+/lib/persistence/healthService.ts
+/lib/persistence/migrations.ts
+
+The PersistenceService must expose one stable interface used by all application services.
+
+Business logic, API routes, React components, reward logic, resolver logic, and bridge logic must never import MongoDB, Supabase, or Firebase SDKs directly.
+
+====================================================================
+3. MONGODB CONFIGURATION
+====================================================================
+
+Use MONGODB_URI exclusively from server-side environment variables.
+
+Use the correct Atlas SRV connection format:
+
+mongodb+srv://<username>:<password>@ac-74qmkdm-shard-00-00.8qtg4m5.mongodb.net/mfnx_traffic_relief?retryWrites=true&w=majority
+
+Requirements:
+- Use one hostname only with mongodb+srv://.
+- Do not include multiple comma-separated hosts.
+- Do not include :27017 with mongodb+srv://.
+- Never expose MONGODB_URI, its password, or any database credential to the browser, React code, API responses, logs, or client bundle.
+- Use a MongoDB connection singleton.
+- Reuse the connection across API requests.
+- Connect to the mfnx_traffic_relief database.
+- Create collections and indexes on first initialization.
+- Preserve all existing data on later initialization.
+- Run only non-destructive migrations.
+- Add clear diagnostics for:
+  - Missing MONGODB_URI
+  - Invalid URI
+  - IP access-list rejection
+  - Authentication failure
+  - DNS resolution failure
+  - Server selection timeout
+  - Write concern failure
+  - Duplicate key error
+
+====================================================================
+4. LOGICAL DATA MODEL
+====================================================================
+
+Use these entities consistently across all providers.
+
+### User
+- walletAddress: string, unique
+- createdAt
+- lastSeenAt
+- totalTransactions
+- successfulExpeditedTransactions
+- failedTransactions
+- totalMfnxRewarded
+- dailyRewardDate
+- dailyMfnxRewarded
+- status: active | restricted
+- sparkConversionEnabled: boolean
+
+### Transaction
+- signature: string, unique
+- walletAddress
+- urgencyTier: standard | fast | urgent
+- resolverDecisionId
+- resolverStrategyId
+- resolverConfidence
+- computeUnitLimit
+- priorityFeeMicroLamports
+- status: pending | confirmed | failed | expired
+- slot
+- blockTime
+- feePaidLamports
+- errorMessage
+- rewardStatus: none | processing | rewarded | failed | blocked
+- createdAt
+- updatedAt
+
+### Reward
+- id
+- walletAddress
+- eligibleTransactionSignature: string, unique
+- rewardSignature: string, unique where present
+- mfnxAmount
+- status: pending | transferred | failed | blocked
+- rewardPoolBalanceBefore
+- rewardPoolBalanceAfter
+- errorMessage
+- createdAt
+- transferredAt
+
+### ResolverDecision
+- id
+- walletAddress
+- networkSnapshot
+- selectedStrategyId
+- selectedStrategyName
+- confidence
+- reasoningSummary
+- fallbackUsed
+- parameters
+- createdAt
+
+### ResolverFeedback
+- id
+- resolverDecisionId
+- transactionSignature
+- outcome: success | failure | timeout
+- actualConfirmationTimeMs
+- priorityFeeMicroLamports
+- computeUnitsConsumed
+- userRating: 1 to 5, optional
+- notes
+- createdAt
+
+### BridgeConversion
+- id
+- userSolanaWallet
+- userBittensorWallet
+- sparkAmount
+- bridgeTransactionId
+- bridgeStatus: awaiting_approval | bridging | arrived | failed | expired | refunded
+- bridgedAssetMint
+- bridgedAssetAmount
+- swapSignature
+- swapStatus: not_started | pending | confirmed | failed
+- mfnxAmountReceived
+- mfnxMint
+- route
+- fees
+- createdAt
+- updatedAt
+
+### ProtocolConfig
+Singleton document:
+- schemaVersion
+- activeProvider
+- mfnxMint
+- rewardWalletPublicKey
+- dailyMfnxRewardCap
+- perUserLifetimeMfnxCap
+- mfnxRewardPerEligibleTransaction
+- minimumRewardPoolMfnxBalance
+- maintenanceMode
+- sparkConversionEnabled
+- updatedAt
+
+### AuditEvent
+- id
+- eventType
+- walletAddress
+- payload
+- createdAt
+
+### AppMeta
+Singleton document:
+- schemaVersion
+- initializedAt
+- lastMigrationAt
+- activeProvider
+
+====================================================================
+5. PROVIDER INTERFACE
+====================================================================
+
+Create /lib/persistence/types.ts:
+
+export type DatabaseProvider = "mongodb" | "supabase" | "firestore";
+
+export interface PersistenceProvider {
+  readonly providerId: DatabaseProvider;
+
+  initialize(): Promise<void>;
+  healthCheck(): Promise<ProviderHealth>;
+
+  getUser(walletAddress: string): Promise<UserRecord | null>;
+  upsertUser(user: UserRecord): Promise<void>;
+
+  getTransaction(signature: string): Promise<TransactionRecord | null>;
+  createTransaction(transaction: TransactionRecord): Promise<void>;
+  updateTransactionStatus(
+    signature: string,
+    update: TransactionStatusUpdate
+  ): Promise<void>;
+
+  createReward(reward: RewardRecord): Promise<boolean>;
+  completeReward(reward: RewardRecord): Promise<void>;
+  failReward(reward: RewardRecord, error: string): Promise<void>;
+
+  createResolverDecision(decision: ResolverDecisionRecord): Promise<void>;
+  createResolverFeedback(feedback: ResolverFeedbackRecord): Promise<void>;
+
+  createBridgeConversion(record: BridgeConversionRecord): Promise<void>;
+  updateBridgeConversion(
+    conversionId: string,
+    update: Partial<BridgeConversionRecord>
+  ): Promise<void>;
+
+  getProtocolConfig(): Promise<ProtocolConfig>;
+  updateProtocolConfig(config: Partial<ProtocolConfig>): Promise<void>;
+
+  createAuditEvent(event: AuditEventRecord): Promise<void>;
+  listAuditEvents(limit: number): Promise<AuditEventRecord[]>;
+}
+
+export interface ProviderHealth {
+  providerId: DatabaseProvider;
+  healthy: boolean;
+  latencyMs: number | null;
+  databaseName: string | null;
+  schemaVersion: number | null;
+  lastSuccessfulWrite: string | null;
+  lastSuccessfulRead: string | null;
+  error: string | null;
+}
+
+====================================================================
+6. MONGODB ADAPTER
+====================================================================
+
+Create /lib/persistence/adapters/mongodbAdapter.ts.
+
+Requirements:
+- Use the official MongoDB Node.js driver.
+- Use a connection singleton.
+- Use MONGODB_URI from server-side environment variables.
+- Connect to the mfnx_traffic_relief database.
+- Create collections and indexes on first initialization.
+- Preserve existing data on later initialization.
+- Use unique indexes for:
+  - users.walletAddress
+  - transactions.signature
+  - rewards.eligibleTransactionSignature
+  - rewards.rewardSignature where present
+- Use atomic operations for reward creation and completion.
+- Return false from createReward if a reward already exists.
+- Implement all PersistenceProvider methods.
+
+====================================================================
+7. SUPABASE ADAPTER
+====================================================================
+
+Create /lib/persistence/adapters/supabaseAdapter.ts.
+
+Requirements:
+- Use Supabase PostgreSQL.
+- Use SUPABASE_URL, SUPABASE_ANON_KEY, and SUPABASE_SERVICE_ROLE_KEY.
+- Use the service-role key only on the server.
+- Create tables matching the logical data model.
+- Use PostgreSQL constraints:
+  - users.wallet_address UNIQUE
+  - transactions.signature UNIQUE
+  - rewards.eligible_transaction_signature UNIQUE
+  - rewards.reward_signature UNIQUE where not null
+- Use row-level security.
+- Use transactions where appropriate.
+- Prevent duplicate reward creation.
+- Implement all PersistenceProvider methods.
+- Create SQL migration files under /supabase/migrations.
+
+====================================================================
+8. FIRESTORE ADAPTER
+====================================================================
+
+Create /lib/persistence/adapters/firestoreAdapter.ts.
+
+Requirements:
+- Use Firebase Admin SDK.
+- Use FIREBASE_PROJECT_ID, FIREBASE_CLIENT_EMAIL, and FIREBASE_PRIVATE_KEY.
+- Use deterministic document IDs:
+  - users/{walletAddress}
+  - transactions/{signature}
+  - rewards/{eligibleTransactionSignature}
+  - resolver_decisions/{decisionId}
+  - bridge_conversions/{conversionId}
+- Use Firestore transactions for reward creation and completion.
+- Prevent duplicate reward creation.
+- Implement all PersistenceProvider methods.
+- Create Firestore security rules that deny all direct client access.
+- Store the Firebase private key only in server-side secrets.
+
+====================================================================
+9. INITIALIZATION AND MIGRATIONS
+====================================================================
+
+Create /lib/persistence/migrations.ts.
+
+On first initialization:
+1. Detect whether the active provider has been initialized.
+2. Create required collections, tables, indexes, and security rules.
+3. Insert app_meta with schema_version 1.
+4. Insert protocol_config with safe defaults.
+5. Do not seed fake users, transactions, rewards, or bridge conversions.
+
+On later initialization:
+1. Reuse the existing active provider.
+2. Read app_meta.schemaVersion.
+3. Run only non-destructive migrations.
+4. Preserve all existing users, transactions, rewards, resolver decisions, feedback, bridge conversions, and audit events.
+
+====================================================================
+10. ENVIRONMENT VARIABLES
+====================================================================
+
+Use these exact names:
+
+ACTIVE_DATABASE_PROVIDER
+MONGODB_URI
+
+SUPABASE_URL
+SUPABASE_ANON_KEY
+SUPABASE_SERVICE_ROLE_KEY
+
+FIREBASE_PROJECT_ID
+FIREBASE_CLIENT_EMAIL
+FIREBASE_PRIVATE_KEY
+
+OPENAI_API_KEY
+OPENAI_MODEL
+SOLANA_RPC_URL
+NEXT_PUBLIC_SOLANA_RPC_URL
+NEXT_PUBLIC_APP_URL
+ADMIN_API_KEY
+TEST_WALLET_ADDRESS
+
+MFNX_MINT
+REWARD_WALLET_PUBLIC_KEY
+REWARD_WALLET_SECRET_KEY
+DAILY_MFNX_REWARD_CAP
+PER_USER_LIFETIME_MFNX_CAP
+MFNX_REWARD_PER_ELIGIBLE_TRANSACTION
+MINIMUM_REWARD_POOL_MFNX_BALANCE
+
+SPARK_TOKEN_ADDRESS
+SPARK_TOKEN_CHAIN
+SPARK_BRIDGE_PROVIDER
+SPARK_BRIDGE_CONTRACT_ADDRESS
+SPARK_BRIDGE_API_URL
+SPARK_BRIDGE_API_KEY
+MFNX_SWAP_DEX_PROVIDER
+MFNX_SWAP_API_URL
+MFNX_SWAP_API_KEY
+
+AZURE_LOG_ANALYTICS_WORKSPACE_ID
+AZURE_LOG_ANALYTICS_SHARED_KEY
+AZURE_MONITOR_ENDPOINT
+AZURE_POWER_BI_DATASET_URL
+AZURE_FUNCTIONS_ENDPOINT
+AZURE_FUNCTIONS_API_KEY
+
+Never expose:
+- MONGODB_URI
+- SUPABASE_SERVICE_ROLE_KEY
+- FIREBASE_PRIVATE_KEY
+- OPENAI_API_KEY
+- ADMIN_API_KEY
+- REWARD_WALLET_SECRET_KEY
+- SPARK_BRIDGE_API_KEY
+- MFNX_SWAP_API_KEY
+- AZURE_LOG_ANALYTICS_SHARED_KEY
+- AZURE_FUNCTIONS_API_KEY
+
+====================================================================
+11. SOLANA TRANSACTION FLOW
+====================================================================
+
+Create /lib/solana.ts with:
+
+- getNetworkSnapshot(connection)
+- estimatePriorityFee(connection, urgency)
+- buildExpeditedTransaction(connection, payer, urgency, resolverParameters)
+- sendAndConfirmTransaction(connection, signedTransaction)
+- getMfnxBalance(connection, walletAddress, mfnxMint)
+- getRewardWalletBalances(connection)
+- createOrGetAssociatedTokenAccount(connection, payer, mint, owner)
+- buildMfnxRewardTransfer(connection, rewardWallet, userWallet, amount)
+- sendMfnxReward(connection, rewardWalletKeypair, userWallet, amount)
+
+For the MVP expedited transaction:
+1. User connects Phantom, Solflare, or Backpack.
+2. User selects Standard, Fast, or Urgent.
+3. App calls POST /api/resolver/decide.
+4. App receives a validated resolver strategy and parameters.
+5. App builds a transaction using:
+   - ComputeBudgetProgram.setComputeUnitLimit
+   - ComputeBudgetProgram.setComputeUnitPrice
+   - A harmless SystemProgram.transfer of 0 SOL from the connected wallet to itself
+6. User signs the transaction with their connected wallet.
+7. App sends it with connection.sendRawTransaction.
+8. App confirms it using getLatestBlockhash and confirmTransaction.
+9. App sends the signature to POST /api/transactions.
+10. Backend independently verifies the transaction through Solana RPC.
+11. If confirmed and eligible, backend issues a real MFNX reward.
+
+====================================================================
+12. REAL MFNX REWARD FLOW
+====================================================================
+
+When a transaction is confirmed:
+
+1. Create a pending reward record.
+2. Check the reward wallet’s real MFNX associated token account balance.
+3. Check the reward wallet’s SOL balance.
+4. Check daily and lifetime reward caps.
+5. Check maintenance mode.
+6. Check that the user’s MFNX associated token account exists or create it if needed.
+7. Build a real SPL Token Program TransferChecked instruction.
+8. Source token account: reward wallet’s MFNX associated token account.
+9. Destination token account: user’s MFNX associated token account.
+10. Sign the transaction with the reward wallet server-side.
+11. Send and confirm the reward transaction.
+12. Save:
+   - reward_signature
+   - mfnx_amount
+   - reward_pool_balance_before
+   - reward_pool_balance_after
+   - status
+   - timestamps
+13. Update the user’s total_mfnx_rewarded and daily_mfnx_rewarded.
+14. Emit an audit event.
+
+Use @solana/spl-token functions including:
+- getAssociatedTokenAddress
+- getAccount
+- createAssociatedTokenAccountInstruction
+- createTransferCheckedInstruction
+
+The source token account owner or approved delegate must authorize the transfer.
+Do not use mint authority to create new MFNX.
+Do not transfer MFNX unless the reward wallet actually holds it.
+
+If the transfer fails:
+- Mark the reward as failed.
+- Save the error.
+- Do not tell the user they received MFNX.
+- Do not create a fake success state.
+
+====================================================================
+13. SPARK-TO-MFNX BRIDGE MODULE
+====================================================================
+
+Build a non-custodial SPARK-to-MFNX conversion module.
+
+The user must always remain in control of their wallets and funds.
+
+Flow:
+
+1. User connects a supported Bittensor/Vanta wallet.
+2. App reads the user’s SPARK balance from the correct SPARK token contract or subnet token account.
+3. User connects their Solana destination wallet through Phantom, Solflare, or Backpack.
+4. App displays:
+   - SPARK amount
+   - Destination Solana wallet
+   - Bridge provider
+   - Estimated arrival time
+   - Bridge fee
+   - Estimated MFNX output
+   - Swap route
+   - Slippage tolerance
+   - Network fees
+   - Total cost
+5. User reviews and approves the bridge transaction in their own Bittensor wallet.
+6. App tracks the bridge status through the bridge provider’s official API, webhook, or public transaction status.
+7. When the bridged asset arrives on Solana, app identifies the bridged asset mint and balance.
+8. App builds a swap transaction from the bridged asset to MFNX.
+9. User reviews the exact swap quote and signs it in their connected Solana wallet.
+10. App sends and confirms the swap.
+11. MFNX is sent directly to the user’s connected Solana wallet.
+12. App saves the full public bridge and swap record in the active database.
+
+Do not automatically bridge or swap without explicit user approval.
+Do not use a bridge or swap provider that cannot be verified.
+Do not display a conversion route if the required bridge or liquidity route is not configured.
+
+If no verified bridge or liquidity route exists, disable the module and display:
+“SPARK-to-MFNX conversion is unavailable because no verified bridge or liquidity route has been configured.”
+
+====================================================================
+14. OPENAI RESOLVER ENGINE
+====================================================================
+
+Use OpenAI only as a constrained decision-support layer.
+
+OpenAI must never:
+- Sign transactions.
+- Hold private keys.
+- Transfer MFNX.
+- Mint tokens.
+- Move user funds.
+- Change reward caps.
+- Bypass RPC verification.
+- Execute blockchain actions directly.
+- Select an unregistered strategy.
+
+Create a Strategy Pattern architecture.
+
+Create /lib/resolvers/types.ts:
+
+export interface NetworkSnapshot {
+  rpcLatencyMs: number;
+  recentTransactionsPerSecond: number;
+  recentPriorityFeeMicroLamports: number[];
+  blockhashAgeSeconds: number;
+  confirmedTransactionRate: number;
+  failedTransactionRate: number;
+  congestionLevel: "low" | "moderate" | "high" | "extreme";
+  userUrgency: "standard" | "fast" | "urgent";
+  walletAddress: string;
+}
+
+export interface ResolverDecision {
+  strategyId: string;
+  strategyName: string;
+  confidence: number;
+  reasoningSummary: string;
+  parameters: {
+    computeUnitLimit: number;
+    priorityFeeMicroLamports: number;
+    retryPolicy: "none" | "single" | "adaptive";
+    maxRetries: number;
+    backoffMs: number;
+    batchingRecommended: boolean;
+  };
+  risks: string[];
+  fallbackUsed: boolean;
+}
+
+export interface ResolverStrategy {
+  id: string;
+  name: string;
+  description: string;
+  isApplicable(snapshot: NetworkSnapshot): boolean;
+  buildParameters(snapshot: NetworkSnapshot): ResolverDecision["parameters"];
+  validateParameters(parameters: ResolverDecision["parameters"]): boolean;
+}
+
+Create /lib/resolvers/registry.ts with a runtime-extensible registry.
+
+Implement these strategies:
+
+1. conservative-priority
+2. adaptive-priority
+3. urgent-landing
+4. batching-optimizer
+5. safe-mode
+
+Create /lib/ai/resolverAgent.ts.
+
+Use OpenAI Structured Outputs with a strict JSON schema.
+
+The model receives:
+- Sanitized network snapshot.
+- User urgency.
+- Available strategy IDs and descriptions.
+- Safety constraints.
+- Anonymized aggregate resolver feedback.
+
+The model returns only:
+- strategyId
+- confidence
+- reasoningSummary
+- parameters
+- risks
+
+Use a strict JSON schema:
+- strategyId must be an enum of registered strategy IDs.
+- confidence must be between 0 and 1.
+- computeUnitLimit must be between 10,000 and 1,400,000.
+- priorityFeeMicroLamports must be between 0 and 5,000,000.
+- maxRetries must be between 0 and 3.
+- backoffMs must be between 250 and 5,000.
+
+Validate the response with Zod.
+
+If OpenAI is unavailable, returns invalid JSON, selects an unknown strategy, or confidence is below 0.55:
+- Use SafeModeStrategy.
+- Set fallback_used to true.
+- Save the fallback decision.
+
+Store resolver_feedback after every transaction outcome.
+
+Use feedback to improve future recommendations:
+- Success rate by strategy.
+- Average confirmation time.
+- Average priority fee.
+- Fallback rate.
+- User ratings.
+
+Do not claim autonomous learning unless the system actually updates strategy weights or model context from stored feedback.
+
+====================================================================
+15. OBSERVABILITY MODEL
+====================================================================
+
+Implement a first-class observability layer using OpenTelemetry-compatible concepts.
+
+Create:
+
+/lib/observability/types.ts
+/lib/observability/telemetry.ts
+/lib/observability/endpointTracker.ts
+/lib/observability/performanceService.ts
+/lib/observability/alertService.ts
+/lib/observability/exportService.ts
+
+Track every important server-side operation with:
+- Trace ID
+- Span ID
+- Parent span ID
+- Operation name
+- Service name
+- Environment
+- Start time
+- End time
+- Duration in milliseconds
+- Status: success | warning | error | timeout
+- HTTP status code
+- Provider used
+- Endpoint or external service
+- Wallet address, hashed or pseudonymized where appropriate
+- Error code
+- Error message
+- Retry count
+- Rate-limit status
+- Request ID
+- Correlation ID
+
+Store telemetry through the active PersistenceProvider.
+
+Do not log secrets, private keys, seed phrases, API keys, passwords, or full connection strings.
+
+====================================================================
+16. ENDPOINT AND CONNECTIVITY TRACKING
+====================================================================
+
+Track connectivity and performance for every external dependency:
+
+- MongoDB Atlas
+- Supabase PostgreSQL
+- Firebase Firestore
+- Solana RPC provider
+- Helius RPC
+- OpenAI API
+- SPARK bridge provider
+- MFNX swap/DEX provider
+- Solscan or blockchain explorer links
+- Azure Business Intelligence export endpoint, if configured
+
+For each dependency, store:
+- Provider name
+- Endpoint host
+- Request method
+- Request path
+- Request status
+- HTTP status code
+- Expected status codes
+- Actual status code
+- Latency in milliseconds
+- Timeout threshold
+- Retry count
+- Circuit-breaker state
+- Rate-limit remaining
+- Rate-limit reset time
+- Success rate over 1 hour, 24 hours, and 7 days
+- Error rate
+- P50, P90, P95, and P99 latency
+- Last successful call
+- Last failed call
+- Last error message
+- Last error code
+- Dependency health: healthy | degraded | unavailable
+
+Create a connectivity matrix in the metrics dashboard showing:
+- Dependency
+- Status
+- Latency
+- Success rate
+- Error rate
+- Last checked
+- Expected performance
+- Current performance
+- Action required
+
+====================================================================
+17. API PERFORMANCE METRICS
+====================================================================
+
+Instrument every Next.js API route:
+
+- /api/session
+- /api/network
+- /api/resolver/decide
+- /api/transactions
+- /api/rewards/claim
+- /api/rewards
+- /api/bridge/quote
+- /api/bridge/start
+- /api/bridge/status
+- /api/bridge/swap
+- /api/config
+- /api/health
+- /api/metrics
+- /api/admin/*
+
+For each route, track:
+- Total requests
+- Successful requests
+- Failed requests
+- Requests by HTTP status code
+- Average latency
+- P50, P90, P95, and P99 latency
+- Requests per minute
+- Error rate
+- Timeout rate
+- Rate-limited requests
+- Authentication failures
+- Validation failures
+- Database failures
+- Solana RPC failures
+- OpenAI failures
+- Bridge provider failures
+- Swap provider failures
+
+Define expected performance targets:
+- /api/health: under 500 ms
+- /api/network: under 1,500 ms
+- /api/resolver/decide: under 3,000 ms
+- /api/transactions: under 5,000 ms
+- /api/rewards/claim: under 5,000 ms
+- /api/bridge/quote: under 3,000 ms
+- /api/bridge/swap: under 10,000 ms
+
+Show current execution level:
+- Optimal: within expected performance target
+- Degraded: 1x to 2x expected target
+- Critical: more than 2x expected target or repeated failures
+
+====================================================================
+18. SOLANA AND BLOCKCHAIN ANALYTICS
+====================================================================
+
+Create a Blockchain Intelligence module.
+
+Track and display:
+
+- Connected Solana network: devnet or mainnet
+- RPC endpoint health
+- RPC latency
+- Current slot
+- Block height
+- Block time
+- Recent transactions per second
+- Recent priority-fee samples
+- Average, median, P90, and P99 priority fee
+- Congestion level
+- Transaction confirmation rate
+- Average confirmation time
+- Failed transaction rate
+- Compute-unit consumption
+- Priority-fee efficiency
+- Estimated cost per expedited transaction
+- Reward wallet SOL balance
+- Reward wallet MFNX balance
+- User MFNX balance
+- MFNX reward issuance rate
+- Failed MFNX transfer rate
+- Reward-pool depletion forecast based on current issuance rate
+
+For every user transaction, reward, bridge conversion, and swap:
+- Store the blockchain transaction signature.
+- Generate a Solscan link:
+  https://solscan.io/tx/<signature>
+- Generate an Explorer link:
+  https://explorer.solana.com/tx/<signature>
+- Show transaction status, slot, block time, fee, and confirmation time.
+- For Bittensor/Vanta activity, store the relevant transaction or extrinsic identifier and generate a link to the appropriate official explorer once the bridge provider is configured.
+- Clearly label cross-chain references and do not invent explorer URLs for unsupported chains.
+
+====================================================================
+19. MFNX RESEARCH RATIOS
+====================================================================
+
+Create an MFNX Research module that displays transparent, clearly labeled market and protocol research metrics.
+
+Do not present these as investment advice, guaranteed returns, or a promise of price appreciation.
+
+Track:
+
+- MFNX price, if a reliable price source is configured
+- 24-hour price change
+- 7-day price change
+- 30-day price change
+- Trading volume
+- Liquidity depth
+- Market capitalization, if available
+- Fully diluted valuation, if available
+- Holder count
+- New holders
+- Holder concentration
+- Top-10 holder concentration
+- Circulating supply, if available
+- Total supply, if available
+- Token velocity
+- Transaction count
+- Active wallets
+- Buy pressure versus sell pressure, only if a reliable DEX data source is configured
+- Liquidity-pool depth
+- Liquidity-pool volatility
+- Reward issuance ratio
+- Rewards issued versus reward-pool remaining
+- Reward-pool depletion runway
+- User retention rate
+- Returning-user rate
+- Transaction-per-user ratio
+- Reward-per-active-user ratio
+- Cost-per-successful-expedited-transaction
+- Revenue-per-active-user, if protocol fees are enabled
+- Protocol margin, calculated only from real collected fees and real operating costs entered by the operator
+
+Display every market metric with:
+- Metric name
+- Current value
+- Previous value
+- Change percentage
+- Data source
+- Last updated timestamp
+- Confidence level
+- Clear disclaimer:
+  “Research metrics are informational only. They are not investment advice and do not guarantee MFNX price performance.”
+
+If a required external data source is not configured, display “Not configured” rather than inventing data.
+
+====================================================================
+20. GROWTH AND OPERATIONS ANALYTICS
+====================================================================
+
+Track operational growth, not guaranteed financial growth:
+
+- Daily active wallets
+- Weekly active wallets
+- Monthly active wallets
+- New wallets per day
+- Returning wallets
+- Wallet retention rate
+- Transaction completion rate
+- Expedited transaction adoption rate
+- Urgency-tier distribution
+- Resolver strategy adoption
+- Resolver strategy success rate
+- Average user lifetime value based only on real collected protocol fees
+- Customer acquisition cost, only if acquisition spend is manually entered by the operator
+- Gross protocol margin, only from real revenue and real costs
+- Reward cost as a percentage of revenue
+- Infrastructure cost per active user
+- RPC cost per successful transaction
+- OpenAI cost per resolver decision
+- Bridge conversion funnel:
+  - SPARK balance detected
+  - Bridge quote requested
+  - Bridge approved
+  - Bridge completed
+  - Swap quote requested
+  - Swap approved
+  - MFNX received
+
+Do not fabricate revenue, margin, growth, or user-acquisition data.
+If cost or revenue inputs are not configured, display “Not configured.”
+
+====================================================================
+21. BUSINESS INTELLIGENCE INTEGRATION
+====================================================================
+
+Create a Business Intelligence export layer.
+
+Add /api/bi/export with these formats:
+- JSON
+- CSV
+- NDJSON
+
+Allow export of:
+- Users
+- Transactions
+- Rewards
+- Resolver decisions
+- Resolver feedback
+- Bridge conversions
+- Audit events
+- Endpoint telemetry
+- Performance metrics
+- MFNX research metrics
+- Daily aggregates
+
+Protect the endpoint with ADMIN_API_KEY.
+Support date-range filtering.
+Support entity-type filtering.
+Support pagination.
+Never export private keys, seed phrases, connection strings, API keys, or secrets.
+
+Add optional Azure integration:
+
+AZURE_LOG_ANALYTICS_WORKSPACE_ID
+AZURE_LOG_ANALYTICS_SHARED_KEY
+AZURE_MONITOR_ENDPOINT
+AZURE_POWER_BI_DATASET_URL
+AZURE_FUNCTIONS_ENDPOINT
+AZURE_FUNCTIONS_API_KEY
+
+If Azure credentials are configured:
+- Export daily aggregates to Azure Log Analytics.
+- Send critical alerts to Azure Monitor.
+- Provide a Power BI-compatible JSON endpoint.
+- Allow Azure Functions to receive approved webhook events.
+- Never send secrets, private keys, seed phrases, or raw wallet credentials to Azure.
+
+If Azure is not configured, show:
+“Azure Business Intelligence integration is not configured.”
+
+====================================================================
+22. ALERTING
+====================================================================
+
+Create alert rules for:
+
+- MongoDB unavailable
+- Supabase unavailable
+- Firestore unavailable
+- Replication failure
+- Solana RPC unavailable
+- RPC latency above threshold
+- Transaction success rate below threshold
+- Reward-pool balance below minimum
+- Failed MFNX transfer
+- OpenAI unavailable
+- OpenAI fallback rate above threshold
+- Bridge provider unavailable
+- Swap provider unavailable
+- API error rate above threshold
+- API latency above threshold
+- Unusual reward claim volume
+- Repeated duplicate reward attempts
+- Repeated authentication failures
+
+Alert levels:
+- Info
+- Warning
+- Critical
+
+Store alerts in audit_events.
+Display alerts in the metrics dashboard.
+Optionally send critical alerts to Azure Monitor if configured.
+
+====================================================================
+23. METRICS DASHBOARD
+====================================================================
+
+Build a detailed, responsive dark-mode dashboard with these tabs:
+
+1. System Health
+2. Connectivity
+3. API Performance
+4. Solana Network
+5. MFNX Rewards
+6. Resolver Intelligence
+7. SPARK Bridge
+8. MFNX Research
+9. Growth and Operations
+10. Business Intelligence
+11. Audit and Security
+
+Each metric must show:
+- Current value
+- Target or expected value
+- Current execution level
+- Change since previous period
+- Trend indicator
+- Data source
+- Last updated timestamp
+- Related blockchain transaction or explorer link where applicable
+- Clear error state if data is unavailable
+
+Add:
+- Automatic refresh every 15 seconds
+- Manual refresh button
+- Time-range selector: 1 hour, 24 hours, 7 days, 30 days
+- CSV and JSON export
+- Drill-down from aggregate metrics to individual transactions, rewards, resolver decisions, and bridge conversions
+- Solscan and Explorer links for every relevant Solana transaction
+- Clear disclaimers that analytics are informational and do not guarantee MFNX price performance
+
+====================================================================
+24. NEXT.JS API ROUTES
+====================================================================
+
+Create or update these routes:
+
+POST /api/session
+GET /api/network
+POST /api/resolver/decide
+POST /api/transactions
+GET /api/transactions
+POST /api/rewards/claim
+GET /api/rewards
+POST /api/bridge/quote
+POST /api/bridge/start
+GET /api/bridge/status
+POST /api/bridge/swap
+GET /api/config
+GET /api/health
+GET /api/metrics
+GET /api/bi/export
+POST /api/admin/maintenance
+POST /api/admin/database
+GET /api/admin/database
+
+====================================================================
+25. SECURITY AND RELIABILITY
+====================================================================
+
+- Validate every request body with Zod.
+- Rate-limit API routes by wallet address and IP.
+- Use unique indexes or constraints to prevent duplicate transactions and duplicate rewards.
+- Use atomic operations or transactions for reward issuance.
+- Recheck all critical state on the server.
+- Never trust client-submitted balances, transaction outcomes, reward eligibility, bridge status, or AI decisions.
+- Verify every transaction and reward independently through Solana RPC.
+- Use allowlisted resolver strategy IDs.
+- Enforce maximum compute units, priority fees, retries, and reward caps.
+- Log security-relevant events to audit_events.
+- Add structured error handling.
+- Add graceful degradation when OpenAI, Solana RPC, database, bridge provider, or swap provider is unavailable.
+- Add CORS restrictions where appropriate.
+- Never log secrets, private keys, seed phrases, or full API keys.
+
+====================================================================
+26. CODE QUALITY
+====================================================================
+
+- Use complete, runnable TypeScript code.
+- No placeholder TODOs in core flows.
+- Use a clean repository/service boundary.
+- Use dependency injection where appropriate.
+- Add unit-testable provider adapters.
+- Add concise comments for non-obvious logic.
+- Ensure the project compiles and runs without errors.
+
+====================================================================
+27. FINAL DELIVERABLE
+====================================================================
+
+Return:
+- Updated file tree
+- Complete updated source files
+- MongoDB adapter
+- Supabase adapter
+- Firestore adapter
+- PersistenceService
+- Provider factory
+- Migration system
+- Observability module
+- Endpoint tracker
+- Performance service
+- Alert service
+- BI export service
+- Azure integration service
+- MFNX research service
+- Blockchain intelligence service
+- Updated metrics dashboard
+- Updated health API
+- Updated metrics API
+- Updated .env.example
+- MongoDB, Supabase, Firestore, and Azure setup instructions
+- Deployment checklist
+
+The application must function with any single active provider:
+MongoDB Atlas, Supabase PostgreSQL, or Firebase Firestore.
+
+The active provider must be selectable through ACTIVE_DATABASE_PROVIDER.
+Business logic must remain identical regardless of provider.
